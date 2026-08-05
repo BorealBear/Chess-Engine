@@ -21,7 +21,7 @@ enum Flag {
 };
 
 struct Move {
-    int value;
+    uint16_t value;
 
     Move() : value(0){}
 
@@ -32,39 +32,47 @@ struct Move {
         value=(flag<<12)|(fromSquare<<6)|(toSquare);
     }
 
-    int getFrom(){
+    int getFrom() const{
         return ((value>>6)&(0x3F));
     }
 
-    int getTo(){
+    int getTo() const{
         return (value&(0x3F));
     }
 
-    int getFlag(){
+    int getFlag() const{
         return ((value>>12)&(0xF));
     }
 
-    bool isQuiet(){
+    bool isQuiet() const{
         return getFlag()==0;
     }
     
-    bool isCastle(){
+    bool isCastle() const{
         return (getFlag()==CASTLE_KING || getFlag()==CASTLE_QUEEN);
     }
 
-    bool isCapture(){
+    bool isCapture() const{
         return (getFlag()&(0x7))>=4;
     }
 
-    bool isPromotion(){
+    bool isPromotion() const{
         return ((getFlag()>>3)&1);
     }
 
     //Returns empty if not promotion
-    UncoloredPiece getPromotedPiece(){
+    UncoloredPiece getPromotedPiece() const{
         if(!isPromotion()){
             return NO_PIECE;
         }
         return static_cast<UncoloredPiece>((getFlag()&(0x3))+2);
+    }
+
+    bool operator==(const Move& other) const{
+        return value==other.value;
+    }
+
+    bool operator!=(const Move& other) const{
+        return !(value==other.value);
     }
 };

@@ -1,4 +1,5 @@
 #include "board.h"
+#include "zobrist.h"
 
 Board::Board(){
     clearBoard();
@@ -17,9 +18,18 @@ void Board::clearBoard(){
     halfmoveCount=0;
     fullmoveTotal=1;
     gameHistory.clear();
+    
+    gamePly=0;
+    lastIrreversiblePly=0;
+
+    generateZobristKey();
 }
 
-Piece Board::getPiece(int n){
+uint64_t Board::getKey() const{
+    return key;
+}
+
+Piece Board::getPiece(int n) const{
     if((totalOccupancies>>n)&1){
         int begin=WPAWN;
         if((colorOccupancies[BLACK]>>n)&1){
@@ -50,6 +60,7 @@ void Board::recomputeOccupancies(){
 
 //Doesn't check pins/attacks/anything like that
 bool Board::makeMove(Move move){
+
     int from=move.getFrom();
     int to=move.getTo();
     Piece pieceFrom=getPiece(from);
@@ -60,17 +71,45 @@ bool Board::makeMove(Move move){
     state.castleRights=castleRights;
     state.halfmoveCount=halfmoveCount;
     state.captured=pieceCaptured;
+    state.key=key;
+    state.lastIrreversiblePly=lastIrreversiblePly;
     gameHistory.push_back(state);
+
+
+    //For repetition checking
+    keyHistory[gamePly]=key;
+
+    bool isPawnMove=(getPiece(move.getFrom())==WPAWN || getPiece(move.getFrom())==BPAWN);
+    bool isCapture=move.isCapture();
+
+    //Pawn moves/captures are irreversible
+    if(isPawnMove || isCapture){
+        lastIrreversiblePly=gamePly; 
+    }
+    gamePly++;
+
+    //Update "special" zobrist flags
+    if(enPassant!=-1){
+        key^=Zobrist::enPassantKeys[enPassant];
+        enPassant=-1;
+    }
+    key^=Zobrist::castlingKeys[castleRights];
+
+    key^=Zobrist::pieceKeys[pieceFrom][from];
 
     if(move.isCapture()){
         if(move.getFlag()==EN_PASSANT){
-
-            //check this
             int epFinalSq=(sideToMove==WHITE)?(to-8):(to+8);
             Piece epCapturedPawn=(sideToMove==WHITE)?BPAWN:WPAWN;
             boardPieces[epCapturedPawn]&=(~(1ULL<<epFinalSq));
+
+            //Handle capture (en passant)
+            key^=Zobrist::pieceKeys[epCapturedPawn][epFinalSq];
         }else{
             boardPieces[pieceCaptured]&=(~(1ULL<<to));
+
+            //Handle capture (regular)
+            key^=Zobrist::pieceKeys[pieceCaptured][to];
         }
         //capture occured
         halfmoveCount=0;
@@ -83,18 +122,35 @@ bool Board::makeMove(Move move){
         UncoloredPiece newPiece=move.getPromotedPiece();
         Piece newColoredPiece=static_cast<Piece>((8*sideToMove)+newPiece);
         boardPieces[newColoredPiece]|=(1ULL<<to);
+
+        //Handle zobrist for promotion
+        key^=Zobrist::pieceKeys[newColoredPiece][to];
     }else{
         boardPieces[pieceFrom]|=(1ULL<<to);
+
+        //Just a regular move (same piece)
+        key^=Zobrist::pieceKeys[pieceFrom][to];
     }
     if(pieceFrom==WPAWN || pieceFrom==BPAWN){
         halfmoveCount=0;
         if(move.getFlag()!=DOUBLE_PAWN_PUSH){
             enPassant=-1;
         }else{
+            int epSq;
             if(sideToMove==WHITE){
-                enPassant=from+8;
+                epSq=from+8;
             }else{
-                enPassant=from-8;
+                epSq=from-8;
+            }
+            //En passant
+            uint64_t oppPawns=(sideToMove==WHITE)?boardPieces[BPAWN]:boardPieces[WPAWN];
+            uint64_t epAttacks=0ULL;
+            if(getFile(to)>0)epAttacks|=(1ULL<<(to-1));
+            if(getFile(to)<7)epAttacks|=(1ULL<<(to+1));
+
+            if(oppPawns & epAttacks){
+                enPassant=epSq;
+                key^=Zobrist::enPassantKeys[enPassant];
             }
         }
     }else{
@@ -106,17 +162,21 @@ bool Board::makeMove(Move move){
             if(sideToMove==WHITE){
                 boardPieces[WROOK]&=~(1ULL<<7);
                 boardPieces[WROOK]|=(1ULL<<5);
+                key^=Zobrist::pieceKeys[WROOK][7]^Zobrist::pieceKeys[WROOK][5];
             }else{
                 boardPieces[BROOK]&=~(1ULL<<63);
                 boardPieces[BROOK]|=(1ULL<<61);
+                key^=Zobrist::pieceKeys[BROOK][63]^Zobrist::pieceKeys[BROOK][61];
             }
         }else{
             if(sideToMove==WHITE){
                 boardPieces[WROOK]&=~(1ULL<<0);
                 boardPieces[WROOK]|=(1ULL<<3);
+                key^=Zobrist::pieceKeys[WROOK][0]^Zobrist::pieceKeys[WROOK][3];
             }else{
                 boardPieces[BROOK]&=~(1ULL<<56);
                 boardPieces[BROOK]|=(1ULL<<59);
+                key^=Zobrist::pieceKeys[BROOK][56]^Zobrist::pieceKeys[BROOK][59];
             }
         }
     }
@@ -154,23 +214,35 @@ bool Board::makeMove(Move move){
         fullmoveTotal++;
     }
     sideToMove=flipColor(sideToMove);
+
+    //Flip side to move, update castling key
+    key^=Zobrist::sideToMoveKey;
+    key^=Zobrist::castlingKeys[castleRights];
+
     return true;
 }
 
-void Board::undoMove(Move move) {
-    //Undo game timing
-    sideToMove=flipColor(sideToMove);
-    if (sideToMove==BLACK) {
-        fullmoveTotal--;
-    }
+void Board::undoMove(Move move){
 
     //Get last state and restore it
     if(gameHistory.empty())return;
     GameState state=gameHistory.back();
     gameHistory.pop_back();
+
+    //Undo irreversible ply for repetition checking
+    gamePly--;
+    lastIrreversiblePly=state.lastIrreversiblePly;
+
+    //Undo game timing
+    sideToMove=flipColor(sideToMove);
+    if(sideToMove==BLACK){
+        fullmoveTotal--;
+    }
+
     enPassant=state.enPassant;
     castleRights=state.castleRights;
     halfmoveCount=state.halfmoveCount;
+    key=state.key; //Restore zobrist state
 
 
     int from=move.getFrom();
@@ -180,45 +252,45 @@ void Board::undoMove(Move move) {
     Piece pieceOnToSquare=getPiece(to);
 
     //Undo the piece move
-    if (move.isPromotion()) {
+    if(move.isPromotion()){
         //Put the pawn back if promotion
         boardPieces[pieceOnToSquare]&=~(1ULL<<to);
         Piece originalPawn=(sideToMove==WHITE)?WPAWN:BPAWN;
         boardPieces[originalPawn]|=(1ULL<<from);
-    } else {
+    }else{
         //Just move it back
         boardPieces[pieceOnToSquare]&=~(1ULL<<to);
         boardPieces[pieceOnToSquare]|=(1ULL<<from);
     }
 
     //Add back piece if capture
-    if (move.isCapture()) {
-        if (flag==EN_PASSANT) {
+    if(move.isCapture()){
+        if(flag==EN_PASSANT){
             //Funny move
             int epCapturedSq=(sideToMove==WHITE)?(to-8):(to+8);
             Piece epPawn=(sideToMove==WHITE)?BPAWN:WPAWN;
             boardPieces[epPawn]|=(1ULL<<epCapturedSq);
-        } else {
+        }else{
             //Standard piece
             boardPieces[state.captured]|=(1ULL<<to);
         }
     }
 
     //Undo castle
-    if (move.isCastle()) {
-        if (flag==CASTLE_KING) {
-            if (sideToMove==WHITE) {
+    if(move.isCastle()){
+        if(flag==CASTLE_KING){
+            if(sideToMove==WHITE){
                 boardPieces[WROOK]&=~(1ULL<<5); //f1
                 boardPieces[WROOK]|=(1ULL<<7);  //h1
-            } else {
+            }else{
                 boardPieces[BROOK]&=~(1ULL<<61); //f8
                 boardPieces[BROOK]|=(1ULL<<63);  //h8
             }
-        } else { // CASTLE_QUEEN
-            if (sideToMove==WHITE) {
+        }else{ //CASTLE_QUEEN
+            if(sideToMove==WHITE){
                 boardPieces[WROOK]&=~(1ULL<<3); //d1
                 boardPieces[WROOK]|=(1ULL<<0);  //a1
-            } else {
+            }else{
                 boardPieces[BROOK]&=~(1ULL<<59); //d8
                 boardPieces[BROOK]|=(1ULL<<56);  //a8
             }
@@ -234,7 +306,7 @@ bool Board::isSquareAttacked(int sq,Color attackingColor){
 
     //Pawns
     Piece attackingPawn=(attackingColor==WHITE)?WPAWN:BPAWN;
-    int pawnDir=(attackingColor==WHITE)?-1:1; // Reverse direction
+    int pawnDir=(attackingColor==WHITE)?-1:1; //Reverse direction
     for(int fileOffset : {-1,1}){
         int pFile=file+fileOffset;
         int pRank=rank+pawnDir;
@@ -276,13 +348,13 @@ bool Board::isSquareAttacked(int sq,Color attackingColor){
         int cFile=file+fDirs[d];
         int cRank=rank+rDirs[d];
 
-        while(cFile>=0 && cFile<8 && cRank>=0 && cRank<8) {
+        while(cFile>=0 && cFile<8 && cRank>=0 && cRank<8){
             int targetSq=algebraicToNumber(cFile,cRank);
             Piece pieceOnSq=getPiece(targetSq);
 
             if(pieceOnSq!=EMPTY){
                 if(d<4){ //Rook/queen
-                    if (pieceOnSq==attackingRook || pieceOnSq==attackingQueen)return true;
+                    if(pieceOnSq==attackingRook || pieceOnSq==attackingQueen)return true;
                 }else{ //Bishop/queen
                     if(pieceOnSq==attackingBishop || pieceOnSq==attackingQueen)return true;
                 }
@@ -304,4 +376,37 @@ bool Board::isKingInCheck(Color kingColor){
 
     int kingSquare=__builtin_ctzll(kingBB);
     return isSquareAttacked(kingSquare,flipColor(kingColor));
+}
+
+//Regenerates the zobrist key of the board
+void Board::generateZobristKey(){
+    key=0;
+
+    //XOR all the pieces
+    for(int sq=0;sq<64;sq++){
+        Piece p=getPiece(sq);
+        if(p!=EMPTY){
+            key^=Zobrist::pieceKeys[p][sq];
+        }
+    }
+
+    if(sideToMove==BLACK){
+        key^=Zobrist::sideToMoveKey;
+    }
+
+    key^=Zobrist::castlingKeys[castleRights];
+
+    if(enPassant!=-1){
+        key^=Zobrist::enPassantKeys[enPassant];
+    }
+}
+
+bool Board::isRepetition() const{
+    //Step back by 2 cuz side to move is important
+    for(int i=gamePly-2;i>=lastIrreversiblePly;i-=2){
+        if(keyHistory[i]==key){
+            return true;
+        }
+    }
+    return false;
 }

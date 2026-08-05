@@ -19,21 +19,34 @@ struct Board{
     int castleRights;
     int halfmoveCount;
     int fullmoveTotal;
+    uint64_t key;
+
+    uint64_t keyHistory[1024]; 
+    int gamePly=0;
+    //Pawn move, castle, capture
+    int lastIrreversiblePly=0;
 
     struct GameState{
         int enPassant;
         int castleRights;
         int halfmoveCount;
         Piece captured;
+        uint64_t key;
+        int lastIrreversiblePly;
     };
     std::vector<GameState> gameHistory;
 
     void clearBoard();
-    Piece getPiece(int n);
+    uint64_t getKey() const;
+    Piece getPiece(int n) const;
     void recomputeOccupancies();
     bool makeMove(Move move);
     void undoMove(Move move);
 
     bool isSquareAttacked(int sq,Color attackingColor);
     bool isKingInCheck(Color kingColor);
+
+    void generateZobristKey();
+
+    bool isRepetition() const;
 };
