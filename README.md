@@ -16,6 +16,9 @@ Estimated rating on Lichess (against other bots):
 - NNUE trained on Lichess Stockfish evaluations dataset (HalfKP, 40960 -> 256x2 -> 32 -> 32 -> 1, aka same architecture as Stockfish 12)
 - UCI Loop
 
+PREVIOUSLY USED
+- Handcrafted eval function (aka AI generated). Has been replaced by NNUE
+
 ## In development (currently testing)
 - Null move pruning
 - Killer move, history heuristics for move ordering
