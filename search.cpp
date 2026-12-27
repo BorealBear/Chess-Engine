@@ -73,7 +73,11 @@ static void pickNextMove(int start,Move* moves,int* scores,int count) {
 }
 
 //SearchEngine starts here
-SearchEngine::SearchEngine(Evaluator& eval) : evaluator(eval) {}
+SearchEngine::SearchEngine(Evaluator& eval) : evaluator(&eval) {}
+
+void SearchEngine::setEvaluator(Evaluator &eval){
+    evaluator=&eval;
+}
 
 void SearchEngine::stop(){
     stopFlag=true;
@@ -110,7 +114,7 @@ int SearchEngine::quiescence(Board& board, int alpha, int beta, int ply){
 
     bool inCheck = board.isKingInCheck(board.sideToMove);
     if(!inCheck){
-        int curEval=evaluator.evaluate(board);
+        int curEval=evaluator->evaluate(board);
         //Opponent can do better
         if(curEval>=beta){
             return beta;
@@ -274,9 +278,11 @@ SearchResult SearchEngine::search(Board& board,const SearchParameters& params){
     }else if(board.sideToMove==WHITE && params.wtime>0){
         //Use 1/25 of remaining time + increment
         timeLimit=(params.wtime/25)+params.winc;
+	timeLimit=std::max(1,std::min(timeLimit,params.wtime-50));
     }else if (board.sideToMove==BLACK && params.btime>0){
         //Use 1/25 of remaining time + increment
         timeLimit=(params.btime/25)+params.binc;
+	timeLimit=std::max(1,std::min(timeLimit,params.btime-50));
     }else{
         timeLimit=0;
     }

@@ -116,10 +116,10 @@ int ClassicalEvaluator::evaluate(const Board& board) {
 }
 
 //NNUE for future
-bool NnueEvaluator::loadWeights(const std::string& weightsFile){
-    return false;
+bool NnueEvaluator::loadWeights(const std::string& weightsFile,std::string* error){
+    return NNUE::loadWeights(weightsFile,error);
 }
 
 int NnueEvaluator::evaluate(const Board& board){
-    return 0;
+    return board.nnueStack.evaluate(board);
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <string>
 #include "board.h"
 
 constexpr int SCORE_ZERO=0;
@@ -23,6 +24,6 @@ class ClassicalEvaluator : public Evaluator{
 //NNUE
 class NnueEvaluator : public Evaluator{
     public:
-        bool loadWeights(const std::string& weightsFile);
+        bool loadWeights(const std::string& weightsFile,std::string* error=nullptr);
         int evaluate(const Board& board) override;
 };

@@ -22,6 +22,8 @@ void Board::clearBoard(){
     gamePly=0;
     lastIrreversiblePly=0;
 
+    nnueStack.reset();
+
     generateZobristKey();
 }
 
@@ -81,6 +83,36 @@ bool Board::makeMove(Move move){
 
     bool isPawnMove=(getPiece(move.getFrom())==WPAWN || getPiece(move.getFrom())==BPAWN);
     bool isCapture=move.isCapture();
+
+    //Update for NNUE
+    NNUE::StackEntry& dirty=nnueStack.push();
+    auto dirtyRemove=[&](int p,int sq){dirty.removed[dirty.numRemoved++]={p,sq};};
+    auto dirtyAdd=[&](int p,int sq){dirty.added[dirty.numAdded++]={p,sq};};
+    dirtyRemove(pieceFrom,from);
+    if(isCapture){
+    	if(move.getFlag()==EN_PASSANT){
+	    dirtyRemove((sideToMove==WHITE)?BPAWN:WPAWN,(sideToMove==WHITE)?(to-8):(to+8));
+	}else{
+	    dirtyRemove(pieceCaptured,to);
+	}
+    }
+    if(move.isPromotion()){
+        dirtyAdd((8*sideToMove)+move.getPromotedPiece(),to);
+    }else{
+	dirtyAdd(pieceFrom,to);
+    }
+    if(move.isCastle()){
+        bool kingSide=(move.getFlag()==CASTLE_KING);
+	int rookFrom=((sideToMove==WHITE)?(kingSide?7:0):(kingSide?63:56));
+	int rookTo=((sideToMove==WHITE)?(kingSide?5:3):(kingSide?61:59));
+	Piece rook=(sideToMove==WHITE)?WROOK:BROOK;
+	dirtyRemove(rook,rookFrom);
+	dirtyAdd(rook,rookTo);
+    }
+    dirty.kingMoved[WHITE]=(pieceFrom==WKING);
+    dirty.kingMoved[BLACK]=(pieceFrom==BKING);
+
+
 
     //Pawn moves/captures are irreversible
     if(isPawnMove || isCapture){
@@ -228,6 +260,7 @@ void Board::undoMove(Move move){
     if(gameHistory.empty())return;
     GameState state=gameHistory.back();
     gameHistory.pop_back();
+    nnueStack.pop();
 
     //Undo irreversible ply for repetition checking
     gamePly--;

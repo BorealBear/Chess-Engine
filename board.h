@@ -4,6 +4,7 @@
 #include <vector>
 #include "constants.h"
 #include "move.h"
+#include "nnue.h"
 
 struct Board{
     //indices 1-6 for white, 9-14 for black
@@ -35,6 +36,7 @@ struct Board{
         int lastIrreversiblePly;
     };
     std::vector<GameState> gameHistory;
+    mutable NNUE::AccumulatorStack nnueStack;
 
     void clearBoard();
     uint64_t getKey() const;

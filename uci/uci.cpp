@@ -4,7 +4,48 @@
 #include <sstream>
 #include <thread>
 
-UciEngine::UciEngine() : searchEngine(classicalEval) {}
+UciEngine::UciEngine() : searchEngine(classicalEval) {
+    loadFEN(board,"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    loadEvalFile();
+}
+
+void UciEngine::loadEvalFile(){
+    std::string error;
+    if(nnueEval.loadWeights(evalFile,&error)){
+	nnueStatus="NNUE loaded from "+evalFile;
+    }else{
+	nnueStatus="NNUE not loaded ("+error+")";
+    }
+    applyEvaluator();
+}
+
+void UciEngine::applyEvaluator(){
+    if(useNnue && NNUE::isLoaded()){
+        searchEngine.setEvaluator(nnueEval);
+    }else{
+	//Default
+        searchEngine.setEvaluator(classicalEval);
+    }
+}
+
+void UciEngine::handleSetOption(const std::string& input){
+    int namePos=input.find("name ");
+    if(namePos==std::string::npos)return;
+
+    int valuePos=input.find(" value ");
+
+    std::string name=input.substr(namePos+5,valuePos==std::string::npos?std::string::npos:valuePos-(namePos+5));
+    std::string value=(valuePos==std::string::npos?"":input.substr(valuePos+7));
+
+    if(name=="EvalFile"){
+	evalFile=value;
+	loadEvalFile();
+	std::cout<<"info string "<<nnueStatus<<std::endl;
+    }else if(name=="UseNNUE"){
+	useNnue=(value=="true");
+	applyEvaluator();
+    }
+}
 
 std::string UciEngine::moveToString(const Move& move){
     if(move.getFrom()==move.getTo()){
@@ -16,13 +57,13 @@ std::string UciEngine::moveToString(const Move& move){
     str+=numberToAlgebraic(move.getTo());
 
     int flag=move.getFlag();
-    if(flag==PROMOTE_QUEEN){
+    if(flag==PROMOTE_QUEEN || flag==PROMOTE_QUEEN_CAPTURE){
         str+="q";
-    }else if(flag==PROMOTE_ROOK){
+    }else if(flag==PROMOTE_ROOK || flag==PROMOTE_ROOK_CAPTURE){
         str+="r";
-    }else if(flag==PROMOTE_BISHOP){
+    }else if(flag==PROMOTE_BISHOP || flag==PROMOTE_BISHOP_CAPTURE){
         str+="b";
-    }else if(flag==PROMOTE_KNIGHT){
+    }else if(flag==PROMOTE_KNIGHT || flag==PROMOTE_KNIGHT_CAPTURE){
         str+="n";
     }
     return str;
@@ -107,8 +148,12 @@ void UciEngine::loop(){
         if(line=="uci"){
             std::cout<<"id name AscendedBot 1.0"<<std::endl;
             std::cout<<"id author InfiniteAscent"<<std::endl;
-            std::cout<<"uciok"<<std::endl;
-        }else if(line=="isready"){
+	    std::cout<<"option name EvalFile type string default nnue-int8.bin"<<std::endl;
+	    std::cout<<"option name UseNNUE type check default true"<<std::endl;
+	    std::cout<<"uciok"<<std::endl;
+        }else if(line.rfind("setoption",0)==0){
+	    handleSetOption(line);
+	}else if(line=="isready"){
             std::cout<<"readyok"<<std::endl;
         }else if (line=="ucinewgame"){
             searchEngine.stop();
@@ -122,6 +167,6 @@ void UciEngine::loop(){
         }else if(line=="quit"){
             searchEngine.stop();
             break;
-        }
+	}
     }
 }

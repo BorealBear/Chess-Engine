@@ -38,6 +38,8 @@ class SearchEngine{
         SearchEngine(Evaluator& eval);
         TranspositionTable tt;
 
+	void setEvaluator(Evaluator& eval);
+
         //Entry
         SearchResult search(Board& board, const SearchParameters& params);
 
@@ -45,7 +47,7 @@ class SearchEngine{
         void stop();
 
     private:
-        Evaluator& evaluator;
+        Evaluator* evaluator;
         std::atomic<bool> stopFlag{false};
         uint64_t nodes = 0;
         
